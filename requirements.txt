@@ -1,0 +1,8 @@
+streamlit
+requests
+pandas
+plotly
+google-api-python-client
+google-auth
+reportlab
+matplotlib
