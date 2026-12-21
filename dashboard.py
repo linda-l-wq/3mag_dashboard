@@ -195,39 +195,74 @@ def load_matomo_report(matomo_url, site_id, token_auth):
         **params,
     }
     response = requests.post(endpoint, data=payload, timeout=30)
-    response.raise_for_status()
+    if response.status_code == 400:
+      # Manche Setups lehnen period=range bei VisitsSummary mit 400 ab
+      if payload["period"] == "range" and method.startswith("VisitsSummary."):
+        fallback_payload = {**payload, "period": "day"}
+        response = requests.post(endpoint, data=fallback_payload, timeout=30)
+    if response.status_code >= 400:
+      detail = response.text.strip()[:300]
+      raise RuntimeError(
+          f"Matomo HTTP {response.status_code} bei {method}:"
+          f" {detail or 'Bad Request'}"
+      )
     result = response.json()
     if isinstance(result, dict) and result.get("result") == "error":
       raise RuntimeError(result.get("message", "Unbekannter Matomo-API-Fehler"))
     return result
 
+  def extract_metric(result, is_daily_fallback=False):
+    if isinstance(result, dict):
+      if is_daily_fallback:
+        vals = []
+        for v in result.values():
+          if isinstance(v, (int, float)):
+            vals.append(float(v))
+          elif isinstance(v, str):
+            cleaned = v.strip().rstrip("%")
+            try:
+              vals.append(float(cleaned))
+            except ValueError:
+              pass
+        return (sum(vals) / len(vals)) if vals else 0
+      result = next(iter(result.values()), 0)
+    if isinstance(result, str):
+      result = result.strip().rstrip("%") or 0
+    return result or 0
+
   metric_methods = {
-      "visits": "VisitsSummary.getVisits",
-      "unique_visitors": "VisitsSummary.getUniqueVisitors",
-      "actions": "VisitsSummary.getActions",
-      "bounce_rate": "VisitsSummary.getBounceRate",
-      "avg_duration": "VisitsSummary.getAvgTimeOnSite",
+      "visits": ("VisitsSummary.getVisits", False),
+      "unique_visitors": ("VisitsSummary.getUniqueVisitors", False),
+      "actions": ("VisitsSummary.getActions", False),
+      "bounce_rate": ("VisitsSummary.getBounceRate", True),
+      "avg_duration": ("VisitsSummary.getAvgTimeOnSite", True),
   }
   metrics = {}
-  for key, method in metric_methods.items():
+  for key, (method, _) in metric_methods.items():
     try:
       result = api_call(method)
-      if isinstance(result, dict):
-        result = next(iter(result.values()), 0)
-      if key == "bounce_rate" and isinstance(result, str):
-        result = result.strip().rstrip("%") or 0
-      metrics[key] = result or 0
-    except RuntimeError:
-      if key == "unique_visitors":
-        # Fallback: Wenn nb_uniq_visitors für period=range deaktiviert ist,
-        # Tageswerte abrufen und summieren.
-        daily_uniq = api_call(
-            "VisitsSummary.getUniqueVisitors", period="day", date="last30"
-        )
-        if isinstance(daily_uniq, dict):
-          metrics[key] = sum(float(v or 0) for v in daily_uniq.values())
+      is_day_dict = isinstance(result, dict) and len(result) > 1
+      if is_day_dict:
+        if key in ("visits", "unique_visitors", "actions"):
+          metrics[key] = sum(float(v or 0) for v in result.values())
         else:
+          metrics[key] = extract_metric(result, is_daily_fallback=True)
+      else:
+        metrics[key] = extract_metric(result, is_daily_fallback=False)
+    except RuntimeError as exc:
+      if key == "unique_visitors":
+        try:
+          daily_uniq = api_call(
+              "VisitsSummary.getUniqueVisitors", period="day", date="last30"
+          )
+          if isinstance(daily_uniq, dict):
+            metrics[key] = sum(float(v or 0) for v in daily_uniq.values())
+          else:
+            metrics[key] = 0
+        except Exception:
           metrics[key] = 0
+      elif "nb_uniq_visitors" in str(exc):
+        metrics[key] = 0
       else:
         raise
 
@@ -285,7 +320,7 @@ def generate_matomo_chart_bytes(df_matomo_trend):
     )
   fig.patch.set_facecolor("#ffffff")
   ax.set_facecolor("#ffffff")
-  ax.grid(axis="y", color="#E5E7EB", linewidth=0.8, alpha=0.8)
+  ax.grid(axis="y", color="#E5E7EB", linestyle="-", linewidth=0.8, alpha=0.8)
   for spine in ["top", "right", "left", "bottom"]:
     ax.spines[spine].set_visible(False)
   ax.tick_params(axis="both", colors="#6B7280", labelsize=7)
