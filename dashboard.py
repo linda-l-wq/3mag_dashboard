@@ -195,11 +195,6 @@ def load_matomo_report(matomo_url, site_id, token_auth):
         **params,
     }
     response = requests.post(endpoint, data=payload, timeout=30)
-    if response.status_code == 400:
-      # Manche Setups lehnen period=range bei VisitsSummary mit 400 ab
-      if payload["period"] == "range" and method.startswith("VisitsSummary."):
-        fallback_payload = {**payload, "period": "day"}
-        response = requests.post(endpoint, data=fallback_payload, timeout=30)
     if response.status_code >= 400:
       detail = response.text.strip()[:300]
       raise RuntimeError(
@@ -211,71 +206,90 @@ def load_matomo_report(matomo_url, site_id, token_auth):
       raise RuntimeError(result.get("message", "Unbekannter Matomo-API-Fehler"))
     return result
 
-  def extract_metric(result, is_daily_fallback=False):
-    if isinstance(result, dict):
-      if is_daily_fallback:
-        vals = []
-        for v in result.values():
-          if isinstance(v, (int, float)):
-            vals.append(float(v))
-          elif isinstance(v, str):
-            cleaned = v.strip().rstrip("%")
-            try:
-              vals.append(float(cleaned))
-            except ValueError:
-              pass
-        return (sum(vals) / len(vals)) if vals else 0
-      result = next(iter(result.values()), 0)
-    if isinstance(result, str):
-      result = result.strip().rstrip("%") or 0
-    return result or 0
+  def clean_num(val):
+    if isinstance(val, (int, float)):
+      return float(val)
+    if isinstance(val, str):
+      cleaned = val.strip().rstrip("%").replace(",", ".")
+      try:
+        return float(cleaned)
+      except ValueError:
+        return 0.0
+    return 0.0
 
-  metric_methods = {
-      "visits": ("VisitsSummary.getVisits", False),
-      "unique_visitors": ("VisitsSummary.getUniqueVisitors", False),
-      "actions": ("VisitsSummary.getActions", False),
-      "bounce_rate": ("VisitsSummary.getBounceRate", True),
-      "avg_duration": ("VisitsSummary.getAvgTimeOnSite", True),
-  }
-  metrics = {}
-  for key, (method, _) in metric_methods.items():
-    try:
-      result = api_call(method)
-      is_day_dict = isinstance(result, dict) and len(result) > 1
-      if is_day_dict:
-        if key in ("visits", "unique_visitors", "actions"):
-          metrics[key] = sum(float(v or 0) for v in result.values())
-        else:
-          metrics[key] = extract_metric(result, is_daily_fallback=True)
-      else:
-        metrics[key] = extract_metric(result, is_daily_fallback=False)
-    except RuntimeError as exc:
-      if key == "unique_visitors":
-        try:
-          daily_uniq = api_call(
-              "VisitsSummary.getUniqueVisitors", period="day", date="last30"
-          )
-          if isinstance(daily_uniq, dict):
-            metrics[key] = sum(float(v or 0) for v in daily_uniq.values())
-          else:
-            metrics[key] = 0
-        except Exception:
-          metrics[key] = 0
-      elif "nb_uniq_visitors" in str(exc):
-        metrics[key] = 0
-      else:
-        raise
+  # 1. Tageswerte über VisitsSummary.get laden (funktioniert zuverlässig ohne range-Einschränkungen)
+  daily_summary = api_call("VisitsSummary.get", period="day", date="last30")
 
-  trend_raw = api_call("VisitsSummary.getVisits", period="day", date="last30")
-  if isinstance(trend_raw, dict):
-    trend_rows = [{"date": k, "visits": v} for k, v in trend_raw.items()]
-  elif isinstance(trend_raw, list):
-    trend_rows = [
-        {"date": row.get("label"), "visits": row.get("nb_visits", 0)}
-        for row in trend_raw
-    ]
+  # Zusätzlich versuchen wir die aggregierte 30-Tage-Zusammenfassung für exakte Durchschnittswerte
+  range_summary = {}
+  try:
+    raw_range = api_call("VisitsSummary.get", period="range", date="last30")
+    if isinstance(raw_range, dict):
+      range_summary = raw_range
+  except Exception:
+    range_summary = {}
+
+  # Tagesverlauf & Summen aus daily_summary berechnen
+  trend_rows = []
+  sum_visits = 0.0
+  sum_uniq_daily = 0.0
+  sum_actions = 0.0
+  sum_bounces = 0.0
+  sum_time_spent = 0.0
+
+  if isinstance(daily_summary, dict):
+    for day_str, day_data in daily_summary.items():
+      if isinstance(day_data, dict):
+        v = clean_num(day_data.get("nb_visits", 0))
+        u = clean_num(day_data.get("nb_uniq_visitors", 0))
+        a = clean_num(day_data.get("nb_actions", 0))
+        b = clean_num(day_data.get("bounce_count", 0))
+        t = clean_num(day_data.get("sum_visit_length", 0))
+      elif isinstance(day_data, list) and day_data and isinstance(day_data[0], dict):
+        d0 = day_data[0]
+        v = clean_num(d0.get("nb_visits", 0))
+        u = clean_num(d0.get("nb_uniq_visitors", 0))
+        a = clean_num(d0.get("nb_actions", 0))
+        b = clean_num(d0.get("bounce_count", 0))
+        t = clean_num(d0.get("sum_visit_length", 0))
+      else:
+        v = u = a = b = t = 0.0
+
+      sum_visits += v
+      sum_uniq_daily += u
+      sum_actions += a
+      sum_bounces += b
+      sum_time_spent += t
+      trend_rows.append({"date": day_str, "visits": v})
+
+  visits_total = clean_num(range_summary.get("nb_visits", 0)) or sum_visits
+  actions_total = clean_num(range_summary.get("nb_actions", 0)) or sum_actions
+
+  # Unique Visitors: falls in range aktiviert, nehmen wir den echten 30-Tage-Wert, sonst Tagessumme
+  uniq_total = (
+      clean_num(range_summary.get("nb_uniq_visitors", 0))
+      or clean_num(range_summary.get("sum_daily_nb_uniq_visitors", 0))
+      or sum_uniq_daily
+  )
+
+  if "bounce_rate" in range_summary:
+    bounce_rate = clean_num(range_summary.get("bounce_rate", 0))
   else:
-    trend_rows = []
+    bounce_rate = (sum_bounces / visits_total * 100.0) if visits_total > 0 else 0.0
+
+  if "avg_time_on_site" in range_summary:
+    avg_duration = clean_num(range_summary.get("avg_time_on_site", 0))
+  else:
+    avg_duration = (sum_time_spent / visits_total) if visits_total > 0 else 0.0
+
+  metrics = {
+      "visits": visits_total,
+      "unique_visitors": uniq_total,
+      "actions": actions_total,
+      "bounce_rate": bounce_rate,
+      "avg_duration": avg_duration,
+  }
+
   df_matomo_trend = pd.DataFrame(trend_rows)
   if not df_matomo_trend.empty:
     df_matomo_trend["date"] = pd.to_datetime(
@@ -288,21 +302,29 @@ def load_matomo_report(matomo_url, site_id, token_auth):
         "date"
     )
 
-  pages_raw = api_call("Actions.getPageUrls", filter_limit=10)
+  # 2. Meistbesuchte Seiten laden
+  pages_raw = api_call(
+      "Actions.getPageUrls", period="range", date="last30", filter_limit=10, flat=1
+  )
   if isinstance(pages_raw, dict):
     pages_raw = next(iter(pages_raw.values()), [])
   df_matomo_pages = pd.DataFrame(
       pages_raw if isinstance(pages_raw, list) else []
   )
   if not df_matomo_pages.empty:
+    hit_col = "nb_hits" if "nb_hits" in df_matomo_pages.columns else "nb_visits"
     df_matomo_pages = df_matomo_pages.rename(
-        columns={"label": "Seite", "nb_hits": "Aufrufe"}
+        columns={"label": "Seite", hit_col: "Aufrufe"}
     )
     if "Seite" not in df_matomo_pages:
       df_matomo_pages["Seite"] = "-"
     if "Aufrufe" not in df_matomo_pages:
       df_matomo_pages["Aufrufe"] = 0
-    df_matomo_pages = df_matomo_pages[["Seite", "Aufrufe"]].head(10)
+    df_matomo_pages = (
+        df_matomo_pages[["Seite", "Aufrufe"]]
+        .sort_values(by="Aufrufe", ascending=False)
+        .head(10)
+    )
 
   return metrics, df_matomo_trend, df_matomo_pages
 
