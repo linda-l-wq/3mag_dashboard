@@ -313,7 +313,7 @@ def load_matomo_report(matomo_url, site_id, token_auth):
         "date"
     )
 
-  # 2. Besucher-Kanäle (Organisch / Suchmaschinen, Direkt, Social Media, Websites, Kampagnen)
+  # 2. Besucher-Kanäle (für das Kreis-/Balkendiagramm)
   df_matomo_channels = pd.DataFrame()
   try:
     channels_raw = unwrap_list(
@@ -328,6 +328,7 @@ def load_matomo_report(matomo_url, site_id, token_auth):
           "Social Networks": "Social Media",
           "Soziale Netzwerke": "Social Media",
           "Websites": "Verweisende Websites",
+          "Webseiten": "Verweisende Websites",
           "Campaigns": "Kampagnen",
           "Kampagnen": "Kampagnen",
       }
@@ -335,28 +336,19 @@ def load_matomo_report(matomo_url, site_id, token_auth):
       for row in channels_raw:
         raw_label = str(row.get("label", "-"))
         v_cnt = int(clean_num(row.get("nb_visits", 0)))
-        a_cnt = int(clean_num(row.get("nb_actions", 0)))
         ch_rows.append({
             "Kanal": channel_map.get(raw_label, raw_label),
             "Besuche": v_cnt,
-            "Aktionen": a_cnt,
         })
       df_matomo_channels = pd.DataFrame(ch_rows)
       if not df_matomo_channels.empty:
-        total_ch_visits = df_matomo_channels["Besuche"].sum()
-        if total_ch_visits > 0:
-          df_matomo_channels["Anteil"] = (
-              df_matomo_channels["Besuche"] / total_ch_visits * 100
-          ).round(1).astype(str) + "%"
-        else:
-          df_matomo_channels["Anteil"] = "0.0%"
         df_matomo_channels = df_matomo_channels.sort_values(
             by="Besuche", ascending=False
         ).reset_index(drop=True)
   except Exception:
     df_matomo_channels = pd.DataFrame()
 
-  # 3. Social-Media-Plattformen im Detail (Instagram, Facebook, LinkedIn, etc.)
+  # 3. Social-Media-Plattformen im Detail (für das Balkendiagramm)
   df_matomo_socials = pd.DataFrame()
   try:
     socials_raw = unwrap_list(
@@ -375,7 +367,6 @@ def load_matomo_report(matomo_url, site_id, token_auth):
           soc_rows.append({
               "Plattform": str(row.get("label", "-")),
               "Besuche": v_cnt,
-              "Aktionen": int(clean_num(row.get("nb_actions", 0))),
           })
       df_matomo_socials = pd.DataFrame(soc_rows)
       if not df_matomo_socials.empty:
@@ -457,27 +448,30 @@ def generate_matomo_chart_bytes(df_matomo_trend):
 def generate_matomo_channels_bar_bytes(df_channels):
   fig, ax = plt.subplots(figsize=(3.2, 2.3), dpi=200)
   if df_channels is not None and not df_channels.empty:
-    df_plot = df_channels.head(6).iloc[::-1]
+    total = max(df_channels["Besuche"].sum(), 1)
+    df_plot = df_channels.head(6).copy()
+    df_plot["Pct"] = (df_plot["Besuche"] / total * 100).round(1)
+    df_plot = df_plot.iloc[::-1]
     bars = ax.barh(
         df_plot["Kanal"],
-        df_plot["Besuche"],
+        df_plot["Pct"],
         color="#2563EB",
         height=0.55,
     )
-    max_val = max(df_plot["Besuche"].max(), 1)
+    max_val = max(df_plot["Pct"].max(), 1)
     for bar in bars:
       width = bar.get_width()
       ax.text(
           width + (max_val * 0.04),
           bar.get_y() + bar.get_height() / 2,
-          f"{int(width)}",
+          f"{width:.1f}%",
           va="center",
           ha="left",
           fontsize=7.5,
           fontweight="bold",
           color="#0F172A",
       )
-    ax.set_xlim(0, max_val * 1.28)
+    ax.set_xlim(0, max_val * 1.32)
 
   ax.set_facecolor("#ffffff")
   fig.patch.set_facecolor("#ffffff")
@@ -487,7 +481,7 @@ def generate_matomo_channels_bar_bytes(df_channels):
   ax.xaxis.set_visible(False)
   ax.tick_params(axis="y", colors="#0F172A", labelsize=7.5)
   ax.set_title(
-      "Besucher nach Kanal",
+      "Kanal-Verteilung (%)",
       fontsize=8.5,
       fontweight="bold",
       color="#1F2937",
@@ -652,7 +646,7 @@ def build_live_pdf_report(
         df_matomo_trend,
         df_matomo_pages,
         df_matomo_channels,
-        df_matomo_socials,
+        _,
     ) = matomo_data
     story.append(
         Paragraph("Matomo Web Analytics (letzte 30 Tage)", section_heading)
@@ -740,62 +734,6 @@ def build_live_pdf_report(
               height=125,
           )
       )
-
-    if has_channels:
-      story.append(Paragraph("Besucher nach Kanal", section_heading))
-      ch_table_data = [[
-          Paragraph("Kanal", cell_header_style),
-          Paragraph("Besuche", cell_header_style),
-          Paragraph("Anteil", cell_header_style),
-          Paragraph("Aktionen", cell_header_style),
-      ]]
-      for _, ch_row in df_matomo_channels.iterrows():
-        ch_table_data.append([
-            Paragraph(str(ch_row.get("Kanal", "-")), cell_style),
-            Paragraph(str(int(ch_row.get("Besuche", 0))), cell_style),
-            Paragraph(str(ch_row.get("Anteil", "0%")), cell_style),
-            Paragraph(str(int(ch_row.get("Aktionen", 0))), cell_style),
-        ])
-      ch_table = Table(
-          ch_table_data, colWidths=[243, 90, 90, 100], repeatRows=1
-      )
-      ch_table.setStyle(
-          TableStyle([
-              ("BACKGROUND", (0, 0), (-1, 0), PRIMARY_COLOR),
-              ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
-              ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-              ("PADDING", (0, 0), (-1, -1), 5),
-          ])
-      )
-      story.append(ch_table)
-
-    if df_matomo_socials is not None and not df_matomo_socials.empty:
-      story.append(
-          Paragraph("Social-Media-Quellen (Instagram & Co.)", section_heading)
-      )
-      soc_table_data = [[
-          Paragraph("Plattform", cell_header_style),
-          Paragraph("Besuche", cell_header_style),
-          Paragraph("Aktionen", cell_header_style),
-      ]]
-      for _, soc_row in df_matomo_socials.iterrows():
-        soc_table_data.append([
-            Paragraph(str(soc_row.get("Plattform", "-")), cell_style),
-            Paragraph(str(int(soc_row.get("Besuche", 0))), cell_style),
-            Paragraph(str(int(soc_row.get("Aktionen", 0))), cell_style),
-        ])
-      soc_table = Table(
-          soc_table_data, colWidths=[323, 100, 100], repeatRows=1
-      )
-      soc_table.setStyle(
-          TableStyle([
-              ("BACKGROUND", (0, 0), (-1, 0), PRIMARY_COLOR),
-              ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
-              ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-              ("PADDING", (0, 0), (-1, -1), 5),
-          ])
-      )
-      story.append(soc_table)
 
     if df_matomo_pages is not None and not df_matomo_pages.empty:
       story.append(Paragraph("Meistbesuchte Seiten", section_heading))
@@ -1274,122 +1212,4 @@ with tab3:
           except (TypeError, ValueError):
             return "–"
 
-        m1, m2, m3, m4, m5 = st.columns(5)
-        m1.metric(
-            "Besuche",
-            f"{int(float(matomo_metrics.get('visits', 0))):,}".replace(
-                ",", "."
-            ),
-        )
-        m2.metric(
-            "Eindeutige Besucher",
-            f"{int(float(matomo_metrics.get('unique_visitors', 0))):,}".replace(
-                ",", "."
-            ),
-        )
-        m3.metric(
-            "Aktionen",
-            f"{int(float(matomo_metrics.get('actions', 0))):,}".replace(
-                ",", "."
-            ),
-        )
-        m4.metric(
-            "Absprungrate",
-            f"{float(matomo_metrics.get('bounce_rate', 0)):.1f}%",
-        )
-        m5.metric(
-            "Ø Besuchsdauer",
-            fmt_duration_ui(matomo_metrics.get("avg_duration", 0)),
-        )
-
-        st.divider()
-
-        if df_matomo_trend is not None and not df_matomo_trend.empty:
-          fig_matomo = px.line(
-              df_matomo_trend,
-              x="date",
-              y="visits",
-              markers=True,
-              title="Matomo: Besuche (Letzte 30 Tage)",
-          )
-          fig_matomo.update_traces(
-              line_color="#16A34A",
-              line_width=3,
-              marker=dict(size=7, color="#16A34A"),
-          )
-          fig_matomo.update_layout(
-              xaxis_title="Datum",
-              yaxis_title="Besuche",
-              template="plotly_white",
-              hovermode="x unified",
-          )
-          st.plotly_chart(fig_matomo, use_container_width=True)
-        else:
-          st.warning("Kein Tagesverlauf von Matomo verfügbar.")
-
-        st.divider()
-
-        # Besucher-Kanäle & Social Media Aufschlüsselung nebeneinander
-        col_ch1, col_ch2 = st.columns(2)
-
-        with col_ch1:
-          st.markdown("### 🧭 Besucher nach Kanal")
-          if df_matomo_channels is not None and not df_matomo_channels.empty:
-            fig_channels = px.pie(
-                df_matomo_channels,
-                names="Kanal",
-                values="Besuche",
-                hole=0.45,
-            )
-            fig_channels.update_layout(
-                margin=dict(t=10, b=10, l=10, r=10),
-                height=280,
-            )
-            st.plotly_chart(fig_channels, use_container_width=True)
-            st.dataframe(
-                df_matomo_channels, use_container_width=True, hide_index=True
-            )
-          else:
-            st.info("Keine Kanal-Daten für diesen Zeitraum vorhanden.")
-
-        with col_ch2:
-          st.markdown("### 📱 Social Media im Detail (Insta & Co.)")
-          if df_matomo_socials is not None and not df_matomo_socials.empty:
-            fig_socials = px.bar(
-                df_matomo_socials,
-                x="Besuche",
-                y="Plattform",
-                orientation="h",
-                text="Besuche",
-            )
-            fig_socials.update_traces(
-                marker_color="#2563EB", textposition="outside"
-            )
-            fig_socials.update_layout(
-                yaxis=dict(autorange="reversed"),
-                template="plotly_white",
-                margin=dict(t=10, b=10, l=10, r=10),
-                height=280,
-            )
-            st.plotly_chart(fig_socials, use_container_width=True)
-            st.dataframe(
-                df_matomo_socials, use_container_width=True, hide_index=True
-            )
-          else:
-            st.info(
-                "Noch keine Social-Media-Zugriffe erkannt (Tipp: Bei"
-                " Instagram-Bio-/Story-Links helfen UTM-Parameter wie"
-                " `?utm_source=instagram&utm_medium=social`, da In-App-Browser"
-                " oft keinen Referrer mitsenden)."
-            )
-
-        st.divider()
-
-        if df_matomo_pages is not None and not df_matomo_pages.empty:
-          st.markdown("### 📄 Meistbesuchte Seiten")
-          st.dataframe(
-              df_matomo_pages, use_container_width=True, hide_index=True
-          )
-
-      except Exception as e:
-        st.error(f"Fehler beim Abruf der Matomo-Daten: {e}")
+        m1, m2, m3, m4,
