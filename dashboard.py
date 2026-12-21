@@ -210,12 +210,26 @@ def load_matomo_report(matomo_url, site_id, token_auth):
   }
   metrics = {}
   for key, method in metric_methods.items():
-    result = api_call(method)
-    if isinstance(result, dict):
-      result = next(iter(result.values()), 0)
-    if key == "bounce_rate" and isinstance(result, str):
-      result = result.strip().rstrip("%") or 0
-    metrics[key] = result or 0
+    try:
+      result = api_call(method)
+      if isinstance(result, dict):
+        result = next(iter(result.values()), 0)
+      if key == "bounce_rate" and isinstance(result, str):
+        result = result.strip().rstrip("%") or 0
+      metrics[key] = result or 0
+    except RuntimeError:
+      if key == "unique_visitors":
+        # Fallback: Wenn nb_uniq_visitors für period=range deaktiviert ist,
+        # Tageswerte abrufen und summieren.
+        daily_uniq = api_call(
+            "VisitsSummary.getUniqueVisitors", period="day", date="last30"
+        )
+        if isinstance(daily_uniq, dict):
+          metrics[key] = sum(float(v or 0) for v in daily_uniq.values())
+        else:
+          metrics[key] = 0
+      else:
+        raise
 
   trend_raw = api_call("VisitsSummary.getVisits", period="day", date="last30")
   if isinstance(trend_raw, dict):
