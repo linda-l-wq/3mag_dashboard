@@ -1,6 +1,7 @@
 import io
 import json
 from datetime import datetime, timedelta
+
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -9,7 +10,6 @@ import requests
 import streamlit as st
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
-
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -136,7 +136,9 @@ def generate_kw_bar_bytes(df_display):
   colors_list = ["#16A34A", "#2563EB", "#F59E0B", "#94A3B8"]
 
   fig, ax = plt.subplots(figsize=(2.8, 2.3), dpi=200)
-  bars = ax.barh(categories[::-1], counts[::-1], color=colors_list[::-1], height=0.55)
+  bars = ax.barh(
+      categories[::-1], counts[::-1], color=colors_list[::-1], height=0.55
+  )
 
   max_val = max(counts) if max(counts) > 0 else 1
   for bar in bars:
@@ -160,7 +162,13 @@ def generate_kw_bar_bytes(df_display):
   ax.xaxis.set_visible(False)
   ax.tick_params(axis="y", colors="#0F172A", labelsize=8)
   ax.set_xlim(0, max_val * 1.3)
-  ax.set_title("Keyword-Verteilung", fontsize=8.5, fontweight="bold", color="#1F2937", pad=10)
+  ax.set_title(
+      "Keyword-Verteilung",
+      fontsize=8.5,
+      fontweight="bold",
+      color="#1F2937",
+      pad=10,
+  )
 
   plt.tight_layout()
   buf = io.BytesIO()
@@ -209,9 +217,7 @@ def load_matomo_report(matomo_url, site_id, token_auth):
       result = result.strip().rstrip("%") or 0
     metrics[key] = result or 0
 
-  trend_raw = api_call(
-      "VisitsSummary.getVisits", period="day", date="last30"
-  )
+  trend_raw = api_call("VisitsSummary.getVisits", period="day", date="last30")
   if isinstance(trend_raw, dict):
     trend_rows = [{"date": k, "visits": v} for k, v in trend_raw.items()]
   elif isinstance(trend_raw, list):
@@ -223,14 +229,22 @@ def load_matomo_report(matomo_url, site_id, token_auth):
     trend_rows = []
   df_matomo_trend = pd.DataFrame(trend_rows)
   if not df_matomo_trend.empty:
-    df_matomo_trend["date"] = pd.to_datetime(df_matomo_trend["date"], errors="coerce")
-    df_matomo_trend["visits"] = pd.to_numeric(df_matomo_trend["visits"], errors="coerce").fillna(0)
-    df_matomo_trend = df_matomo_trend.dropna(subset=["date"]).sort_values("date")
+    df_matomo_trend["date"] = pd.to_datetime(
+        df_matomo_trend["date"], errors="coerce"
+    )
+    df_matomo_trend["visits"] = pd.to_numeric(
+        df_matomo_trend["visits"], errors="coerce"
+    ).fillna(0)
+    df_matomo_trend = df_matomo_trend.dropna(subset=["date"]).sort_values(
+        "date"
+    )
 
   pages_raw = api_call("Actions.getPageUrls", filter_limit=10)
   if isinstance(pages_raw, dict):
     pages_raw = next(iter(pages_raw.values()), [])
-  df_matomo_pages = pd.DataFrame(pages_raw if isinstance(pages_raw, list) else [])
+  df_matomo_pages = pd.DataFrame(
+      pages_raw if isinstance(pages_raw, list) else []
+  )
   if not df_matomo_pages.empty:
     df_matomo_pages = df_matomo_pages.rename(
         columns={"label": "Seite", "nb_hits": "Aufrufe"}
@@ -262,7 +276,12 @@ def generate_matomo_chart_bytes(df_matomo_trend):
     ax.spines[spine].set_visible(False)
   ax.tick_params(axis="both", colors="#6B7280", labelsize=7)
   ax.xaxis.set_major_formatter(mdates.DateFormatter("%d.%m"))
-  ax.set_title("Matomo: Besuche (letzte 30 Tage)", fontsize=8.5, fontweight="bold", loc="left")
+  ax.set_title(
+      "Matomo: Besuche (letzte 30 Tage)",
+      fontsize=8.5,
+      fontweight="bold",
+      loc="left",
+  )
   plt.tight_layout()
   buf = io.BytesIO()
   plt.savefig(buf, format="png", dpi=200, bbox_inches="tight")
@@ -345,29 +364,46 @@ def build_live_pdf_report(
   today_str = datetime.now().strftime("%d.%m.%Y")
   story.append(Paragraph("SEO & Performance Kundenreport", title_style))
   story.append(
-      Paragraph(f"Website: <b>{domain}</b> &nbsp;|&nbsp; Stand: {today_str}", subtitle_style)
+      Paragraph(
+          f"Website: <b>{domain}</b> &nbsp;|&nbsp; Stand: {today_str}",
+          subtitle_style,
+      )
   )
-  story.append(HRFlowable(width="100%", thickness=1.5, color=ACCENT_COLOR, spaceAfter=12))
+  story.append(
+      HRFlowable(width="100%", thickness=1.5, color=ACCENT_COLOR, spaceAfter=12)
+  )
 
-  story.append(Paragraph("Performance Overview (30 Tage vs. Vorjahr)", section_heading))
+  story.append(
+      Paragraph("Performance Overview (30 Tage vs. Vorjahr)", section_heading)
+  )
   c_clicks, p_clicks, c_impr, p_impr = gsc_yoy_data
-  c_vis, p_vis, c_pag, p_pag, pages_per_vis_curr, pages_per_vis_prev = ahrefs_analytics_data
+  c_vis, p_vis, c_pag, p_pag, pages_per_vis_curr, pages_per_vis_prev = (
+      ahrefs_analytics_data
+  )
 
   kpi_data = [[
       Paragraph(
-          f"<b>Organischer Traffic (GSC)</b><br/><font size=11 color='#0F172A'><b>{int(c_clicks):,}</b></font><br/><font color='#16A34A'>{calc_pct_str(c_clicks, p_clicks)}</font>",
+          "<b>Organischer Traffic (GSC)</b><br/><font size=11"
+          f" color='#0F172A'><b>{int(c_clicks):,}</b></font><br/><font"
+          f" color='#16A34A'>{calc_pct_str(c_clicks, p_clicks)}</font>",
           cell_style,
       ),
       Paragraph(
-          f"<b>Impressionen (GSC)</b><br/><font size=11 color='#0F172A'><b>{int(c_impr):,}</b></font><br/><font color='#16A34A'>{calc_pct_str(c_impr, p_impr)}</font>",
+          "<b>Impressionen (GSC)</b><br/><font size=11"
+          f" color='#0F172A'><b>{int(c_impr):,}</b></font><br/><font"
+          f" color='#16A34A'>{calc_pct_str(c_impr, p_impr)}</font>",
           cell_style,
       ),
       Paragraph(
-          f"<b>Besucher (Ahrefs)</b><br/><font size=11 color='#0F172A'><b>{int(c_vis):,}</b></font><br/><font color='#16A34A'>{calc_pct_str(c_vis, p_vis)}</font>",
+          "<b>Besucher (Ahrefs)</b><br/><font size=11"
+          f" color='#0F172A'><b>{int(c_vis):,}</b></font><br/><font"
+          f" color='#16A34A'>{calc_pct_str(c_vis, p_vis)}</font>",
           cell_style,
       ),
       Paragraph(
-          f"<b>Ø Seiten / Besucher</b><br/><font size=11 color='#0F172A'><b>{pages_per_vis_curr:.2f}</b></font><br/><font color='#D97706'>{calc_pct_str(pages_per_vis_curr, pages_per_vis_prev)}</font>",
+          "<b>Ø Seiten / Besucher</b><br/><font size=11"
+          f" color='#0F172A'><b>{pages_per_vis_curr:.2f}</b></font><br/><font"
+          f" color='#D97706'>{calc_pct_str(pages_per_vis_curr, pages_per_vis_prev)}</font>",
           cell_style,
       ),
   ]]
@@ -383,7 +419,9 @@ def build_live_pdf_report(
   )
   story.append(kpi_table)
 
-  story.append(Paragraph("Visuelle Trend- & Keyword-Analyse", section_heading))
+  story.append(
+      Paragraph("Visuelle Trend- & Keyword-Analyse", section_heading)
+  )
   gsc_img = Image(generate_gsc_chart_bytes(df_trend), width=320, height=125)
   kw_img = Image(generate_kw_bar_bytes(df_display), width=185, height=125)
 
@@ -399,7 +437,9 @@ def build_live_pdf_report(
 
   if matomo_data is not None:
     matomo_metrics, df_matomo_trend, df_matomo_pages = matomo_data
-    story.append(Paragraph("Matomo Web Analytics (letzte 30 Tage)", section_heading))
+    story.append(
+        Paragraph("Matomo Web Analytics (letzte 30 Tage)", section_heading)
+    )
 
     def fmt_duration(value):
       try:
@@ -409,25 +449,53 @@ def build_live_pdf_report(
         return "–"
 
     matomo_kpis = [[
-        Paragraph(f"<b>Besuche</b><br/><font size=11>{int(float(matomo_metrics.get('visits', 0))):,}</font>", cell_style),
-        Paragraph(f"<b>Eindeutige Besucher</b><br/><font size=11>{int(float(matomo_metrics.get('unique_visitors', 0))):,}</font>", cell_style),
-        Paragraph(f"<b>Aktionen</b><br/><font size=11>{int(float(matomo_metrics.get('actions', 0))):,}</font>", cell_style),
-        Paragraph(f"<b>Absprungrate</b><br/><font size=11>{float(matomo_metrics.get('bounce_rate', 0)):.1f}%</font>", cell_style),
-        Paragraph(f"<b>Ø Besuchsdauer</b><br/><font size=11>{fmt_duration(matomo_metrics.get('avg_duration', 0))}</font>", cell_style),
+        Paragraph(
+            "<b>Besuche</b><br/><font"
+            f" size=11>{int(float(matomo_metrics.get('visits', 0))):,}</font>",
+            cell_style,
+        ),
+        Paragraph(
+            "<b>Eindeutige Besucher</b><br/><font"
+            f" size=11>{int(float(matomo_metrics.get('unique_visitors', 0))):,}</font>",
+            cell_style,
+        ),
+        Paragraph(
+            "<b>Aktionen</b><br/><font"
+            f" size=11>{int(float(matomo_metrics.get('actions', 0))):,}</font>",
+            cell_style,
+        ),
+        Paragraph(
+            "<b>Absprungrate</b><br/><font"
+            f" size=11>{float(matomo_metrics.get('bounce_rate', 0)):.1f}%</font>",
+            cell_style,
+        ),
+        Paragraph(
+            "<b>Ø Besuchsdauer</b><br/><font"
+            f" size=11>{fmt_duration(matomo_metrics.get('avg_duration', 0))}</font>",
+            cell_style,
+        ),
     ]]
     matomo_kpi_table = Table(matomo_kpis, colWidths=[106, 106, 106, 106, 99])
-    matomo_kpi_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), LIGHT_BG),
-        ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#CBD5E1")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-        ("PADDING", (0, 0), (-1, -1), 7),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-    ]))
+    matomo_kpi_table.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), LIGHT_BG),
+            ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#CBD5E1")),
+            ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
+            ("PADDING", (0, 0), (-1, -1), 7),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ])
+    )
     story.append(matomo_kpi_table)
 
     if df_matomo_trend is not None and not df_matomo_trend.empty:
       story.append(Paragraph("Besuchsentwicklung", section_heading))
-      story.append(Image(generate_matomo_chart_bytes(df_matomo_trend), width=320, height=125))
+      story.append(
+          Image(
+              generate_matomo_chart_bytes(df_matomo_trend),
+              width=320,
+              height=125,
+          )
+      )
 
     if df_matomo_pages is not None and not df_matomo_pages.empty:
       story.append(Paragraph("Meistbesuchte Seiten", section_heading))
@@ -436,22 +504,31 @@ def build_live_pdf_report(
           Paragraph("Aufrufe", cell_header_style),
       ]]
       for _, page_row in df_matomo_pages.iterrows():
-        page_label = str(page_row.get("Seite", "-")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        page_label = (
+            str(page_row.get("Seite", "-"))
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
         pages_table_data.append([
             Paragraph(page_label, cell_style),
             Paragraph(str(int(float(page_row.get("Aufrufe", 0)))), cell_style),
         ])
       pages_table = Table(pages_table_data, colWidths=[423, 100], repeatRows=1)
-      pages_table.setStyle(TableStyle([
-          ("BACKGROUND", (0, 0), (-1, 0), PRIMARY_COLOR),
-          ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
-          ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
-          ("PADDING", (0, 0), (-1, -1), 5),
-      ]))
+      pages_table.setStyle(
+          TableStyle([
+              ("BACKGROUND", (0, 0), (-1, 0), PRIMARY_COLOR),
+              ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, LIGHT_BG]),
+              ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#E2E8F0")),
+              ("PADDING", (0, 0), (-1, -1), 5),
+          ])
+      )
       story.append(pages_table)
 
   story.append(
-      Paragraph(f"Top Keyword Rankings ({device_choice.capitalize()})", section_heading)
+      Paragraph(
+          f"Top Keyword Rankings ({device_choice.capitalize()})", section_heading
+      )
   )
   kw_table_data = [[
       Paragraph("Keyword", cell_header_style),
@@ -465,9 +542,13 @@ def build_live_pdf_report(
   for _, row in df_display.head(100).iterrows():
     trend_raw = str(row["Trend"])
     if "🟢" in trend_raw:
-      trend_pdf = f"<font color='#16A34A'><b>{trend_raw.replace('🟢 ', '')}</b></font>"
+      trend_pdf = (
+          f"<font color='#16A34A'><b>{trend_raw.replace('🟢 ', '')}</b></font>"
+      )
     elif "🔴" in trend_raw:
-      trend_pdf = f"<font color='#DC2626'><b>{trend_raw.replace('🔴 ', '')}</b></font>"
+      trend_pdf = (
+          f"<font color='#DC2626'><b>{trend_raw.replace('🔴 ', '')}</b></font>"
+      )
     else:
       trend_pdf = f"<font color='#94A3B8'>{trend_raw.replace('➖ ', '')}</font>"
 
@@ -480,7 +561,9 @@ def build_live_pdf_report(
         Paragraph(str(int(row["KD"])), cell_style),
     ])
 
-  kw_table = Table(kw_table_data, colWidths=[183, 60, 70, 70, 70, 70], repeatRows=1)
+  kw_table = Table(
+      kw_table_data, colWidths=[183, 60, 70, 70, 70, 70], repeatRows=1
+  )
   kw_table.setStyle(
       TableStyle([
           ("BACKGROUND", (0, 0), (-1, 0), PRIMARY_COLOR),
@@ -503,7 +586,11 @@ def build_live_pdf_report(
 st.title("Performance-Dashboard")
 st.caption(f"Domain: {CLIENT_DOMAIN}")
 
-tab1, tab2 = st.tabs(["📊 Google Search Console", "🎯 Ahrefs Analytics & Keywords"])
+tab1, tab2, tab3 = st.tabs([
+    "📊 Google Search Console",
+    "🎯 Ahrefs Analytics & Keywords",
+    "📈 Matomo Analytics",
+])
 
 
 @st.cache_data(ttl=3600)
@@ -517,10 +604,17 @@ def load_gsc_yoy_totals(raw_creds, site_url):
   start_prev = start_curr - timedelta(days=365)
 
   def fetch_totals(s_date, e_date):
-    req = {"startDate": s_date.strftime("%Y-%m-%d"), "endDate": e_date.strftime("%Y-%m-%d")}
+    req = {
+        "startDate": s_date.strftime("%Y-%m-%d"),
+        "endDate": e_date.strftime("%Y-%m-%d"),
+    }
     res = service.searchanalytics().query(siteUrl=site_url, body=req).execute()
     rows = res.get("rows") or []
-    return rows[0] if rows else {"clicks": 0, "impressions": 0, "ctr": 0, "position": 0}
+    return (
+        rows[0]
+        if rows
+        else {"clicks": 0, "impressions": 0, "ctr": 0, "position": 0}
+    )
 
   return fetch_totals(start_curr, end_curr), fetch_totals(start_prev, end_prev)
 
@@ -532,9 +626,17 @@ def load_gsc_timeseries(raw_creds, site_url):
 
   end_date = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
   start_date = (datetime.now() - timedelta(days=92)).strftime("%Y-%m-%d")
-  request_body = {"startDate": start_date, "endDate": end_date, "dimensions": ["date"]}
+  request_body = {
+      "startDate": start_date,
+      "endDate": end_date,
+      "dimensions": ["date"],
+  }
 
-  response = service.searchanalytics().query(siteUrl=site_url, body=request_body).execute()
+  response = (
+      service.searchanalytics()
+      .query(siteUrl=site_url, body=request_body)
+      .execute()
+  )
   rows = response.get("rows", [])
   if not rows:
     return None
@@ -566,10 +668,23 @@ with tab1:
       p_pos = prev_gsc.get("position", 0)
 
       col1, col2, col3, col4 = st.columns(4)
-      col1.metric("Organischer Traffic", f"{int(c_clicks):,}".replace(",", "."), delta=calc_pct_str(c_clicks, p_clicks))
-      col2.metric("Impressionen", f"{int(c_impr):,}".replace(",", "."), delta=calc_pct_str(c_impr, p_impr))
+      col1.metric(
+          "Organischer Traffic",
+          f"{int(c_clicks):,}".replace(",", "."),
+          delta=calc_pct_str(c_clicks, p_clicks),
+      )
+      col2.metric(
+          "Impressionen",
+          f"{int(c_impr):,}".replace(",", "."),
+          delta=calc_pct_str(c_impr, p_impr),
+      )
       col3.metric("Ø CTR", f"{c_ctr:.2f}%", delta=f"{c_ctr - p_ctr:+.2f}% Punkte")
-      col4.metric("Ø Position", f"{c_pos:.1f}", delta=f"{c_pos - p_pos:+.1f} Plätze", delta_color="inverse")
+      col4.metric(
+          "Ø Position",
+          f"{c_pos:.1f}",
+          delta=f"{c_pos - p_pos:+.1f} Plätze",
+          delta_color="inverse",
+      )
     except Exception as e:
       st.error(f"Fehler beim Abruf der GSC YoY Daten: {e}")
 
@@ -588,22 +703,47 @@ with tab1:
       elif "Impressionen" in metrik_option:
         column_name, invert_y = "impressions", False
 
-      fig = px.line(df_trend, x="date", y=column_name, markers=True, title=f"{metrik_option} (Letzte 90 Tage)")
-      fig.update_traces(line_color="#4A90E2", line_width=3, marker=dict(size=8, color="#4A90E2"))
-      fig.update_layout(xaxis_title="Datum", yaxis_title=metrik_option, template="plotly_white", hovermode="x unified")
+      fig = px.line(
+          df_trend,
+          x="date",
+          y=column_name,
+          markers=True,
+          title=f"{metrik_option} (Letzte 90 Tage)",
+      )
+      fig.update_traces(
+          line_color="#4A90E2", line_width=3, marker=dict(size=8, color="#4A90E2")
+      )
+      fig.update_layout(
+          xaxis_title="Datum",
+          yaxis_title=metrik_option,
+          template="plotly_white",
+          hovermode="x unified",
+      )
       if invert_y:
         fig.update_yaxes(autorange="reversed")
       st.plotly_chart(fig, use_container_width=True)
   except Exception as e:
-    st.warning(f"Zeitverlauf konnte nicht geladen werden ({e}). Bitte prüfe die GSC-Berechtigungen.")
+    st.warning(
+        f"Zeitverlauf konnte nicht geladen werden ({e}). Bitte prüfe die"
+        " GSC-Berechtigungen."
+    )
 
 with tab2:
   st.subheader("🎯 Ahrefs Web Analytics & Keywords")
-  device_choice = st.radio("Gerät für Rank Tracker auswählen:", ["desktop", "mobile"], horizontal=True)
+  device_choice = st.radio(
+      "Gerät für Rank Tracker auswählen:",
+      ["desktop", "mobile"],
+      horizontal=True,
+  )
 
   if st.button("Ahrefs Daten jetzt live abrufen"):
-    headers = {"Authorization": f"Bearer {AHREFS_KEY}", "Accept": "application/json"}
-    where_filter = json.dumps({"and": [{"and": [{"field": "source_channel", "is": ["eq", "search"]}]}]})
+    headers = {
+        "Authorization": f"Bearer {AHREFS_KEY}",
+        "Accept": "application/json",
+    }
+    where_filter = json.dumps({
+        "and": [{"and": [{"field": "source_channel", "is": ["eq", "search"]}]}]
+    })
 
     c_vis = p_vis = c_pag = p_pag = 0
     pages_per_vis_curr = pages_per_vis_prev = 0.0
@@ -623,22 +763,48 @@ with tab2:
           "where": where_filter,
       }
 
-      res_curr = requests.get("https://api.ahrefs.com/v3/web-analytics/stats", headers=headers, params=params_curr)
-      res_prev = requests.get("https://api.ahrefs.com/v3/web-analytics/stats", headers=headers, params=params_prev)
+      res_curr = requests.get(
+          "https://api.ahrefs.com/v3/web-analytics/stats",
+          headers=headers,
+          params=params_curr,
+      )
+      res_prev = requests.get(
+          "https://api.ahrefs.com/v3/web-analytics/stats",
+          headers=headers,
+          params=params_prev,
+      )
 
       if res_curr.status_code == 200 and res_prev.status_code == 200:
         stats_curr = res_curr.json().get("stats") or {}
         stats_prev = res_prev.json().get("stats") or {}
-        c_vis, p_vis = int(stats_curr.get("visitors") or 0), int(stats_prev.get("visitors") or 0)
-        c_pag, p_pag = int(stats_curr.get("pageviews") or 0), int(stats_prev.get("pageviews") or 0)
+        c_vis, p_vis = (
+            int(stats_curr.get("visitors") or 0),
+            int(stats_prev.get("visitors") or 0),
+        )
+        c_pag, p_pag = (
+            int(stats_curr.get("pageviews") or 0),
+            int(stats_prev.get("pageviews") or 0),
+        )
         pages_per_vis_curr = (c_pag / c_vis) if c_vis > 0 else 0
         pages_per_vis_prev = (p_pag / p_vis) if p_vis > 0 else 0
 
         st.markdown("### 👥 Organischer Traffic (30 Tage vs. Vorjahr)")
         col_a, col_b, col_c = st.columns(3)
-        col_a.metric("Einzelne Besucher", f"{c_vis:,}".replace(",", "."), delta=calc_pct_str(c_vis, p_vis))
-        col_b.metric("Ø Seiten / Besucher", f"{pages_per_vis_curr:.2f}", delta=calc_pct_str(pages_per_vis_curr, pages_per_vis_prev))
-        col_c.metric("Seitenaufrufe", f"{c_pag:,}".replace(",", "."), delta=calc_pct_str(c_pag, p_pag))
+        col_a.metric(
+            "Einzelne Besucher",
+            f"{c_vis:,}".replace(",", "."),
+            delta=calc_pct_str(c_vis, p_vis),
+        )
+        col_b.metric(
+            "Ø Seiten / Besucher",
+            f"{pages_per_vis_curr:.2f}",
+            delta=calc_pct_str(pages_per_vis_curr, pages_per_vis_prev),
+        )
+        col_c.metric(
+            "Seitenaufrufe",
+            f"{c_pag:,}".replace(",", "."),
+            delta=calc_pct_str(c_pag, p_pag),
+        )
       else:
         st.error("Fehler beim Abruf der Ahrefs Analytics Vorjahresdaten.")
 
@@ -658,7 +824,9 @@ with tab2:
       rank_params = {
           "project_id": AHREFS_PROJECT_ID,
           "date": datetime.now().strftime("%Y-%m-%d"),
-          "date_compared": (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d"),
+          "date_compared": (datetime.now() - timedelta(days=30)).strftime(
+              "%Y-%m-%d"
+          ),
           "device": device_choice,
           "limit": 1000,
           "order_by": "traffic:desc",
@@ -668,11 +836,18 @@ with tab2:
 
       if res_rank.status_code == 200:
         json_data = res_rank.json()
-        keywords_raw = json_data.get("overviews") or json_data.get("overview") or json_data.get("keywords") or []
+        keywords_raw = (
+            json_data.get("overviews")
+            or json_data.get("overview")
+            or json_data.get("keywords")
+            or []
+        )
 
         if keywords_raw:
           df_rank = pd.DataFrame(keywords_raw)
-          df_rank["position"] = pd.to_numeric(df_rank.get("position"), errors="coerce")
+          df_rank["position"] = pd.to_numeric(
+              df_rank.get("position"), errors="coerce"
+          )
           df_rank = df_rank.dropna(subset=["position"]).copy()
 
           df_display = pd.DataFrame()
@@ -688,16 +863,36 @@ with tab2:
             except Exception:
               return "➖ 0"
 
-          df_display["Trend"] = df_rank.get("position_diff", pd.Series([0] * len(df_rank))).apply(format_trend_arrow)
-          df_display["Suchvolumen"] = pd.to_numeric(df_rank.get("volume", 0), errors="coerce").fillna(0).astype(int)
-          df_display["Traffic"] = pd.to_numeric(df_rank.get("traffic", 0), errors="coerce").fillna(0).astype(int)
-          df_display["KD"] = pd.to_numeric(df_rank.get("keyword_difficulty", 0), errors="coerce").fillna(0).astype(int)
+          df_display["Trend"] = df_rank.get(
+              "position_diff", pd.Series([0] * len(df_rank))
+          ).apply(format_trend_arrow)
+          df_display["Suchvolumen"] = (
+              pd.to_numeric(df_rank.get("volume", 0), errors="coerce")
+              .fillna(0)
+              .astype(int)
+          )
+          df_display["Traffic"] = (
+              pd.to_numeric(df_rank.get("traffic", 0), errors="coerce")
+              .fillna(0)
+              .astype(int)
+          )
+          df_display["KD"] = (
+              pd.to_numeric(
+                  df_rank.get("keyword_difficulty", 0), errors="coerce"
+              )
+              .fillna(0)
+              .astype(int)
+          )
           df_display["URL"] = df_rank.get("url", "-").fillna("-")
-          df_display = df_display.sort_values(by=["Position", "Suchvolumen"], ascending=[True, False]).reset_index(drop=True)
+          df_display = df_display.sort_values(
+              by=["Position", "Suchvolumen"], ascending=[True, False]
+          ).reset_index(drop=True)
 
           if not df_display.empty:
             top10_count = len(df_display[df_display["Position"] <= 10])
-            st.markdown(f"### 🏆 Rank Tracker Keywords ({device_choice.capitalize()})")
+            st.markdown(
+                f"### 🏆 Rank Tracker Keywords ({device_choice.capitalize()})"
+            )
             st.metric("TRACKED KEYWORDS IN DEN TOP 10", f"{top10_count} Keywords")
             st.dataframe(df_display, use_container_width=True, hide_index=True)
             st.success(f"{len(df_display)} gerankte Keywords geladen!")
@@ -711,12 +906,22 @@ with tab2:
                       MATOMO_URL, MATOMO_SITE_ID, MATOMO_TOKEN_AUTH
                   )
               except Exception as e:
-                st.warning(f"Matomo-Daten konnten nicht in den PDF-Report übernommen werden: {e}")
+                st.warning(
+                    "Matomo-Daten konnten nicht in den PDF-Report übernommen"
+                    f" werden: {e}"
+                )
 
             pdf_bytes = build_live_pdf_report(
                 CLIENT_DOMAIN,
                 (c_clicks, p_clicks, c_impr, p_impr),
-                (c_vis, p_vis, c_pag, p_pag, pages_per_vis_curr, pages_per_vis_prev),
+                (
+                    c_vis,
+                    p_vis,
+                    c_pag,
+                    p_pag,
+                    pages_per_vis_curr,
+                    pages_per_vis_prev,
+                ),
                 df_display,
                 df_trend,
                 device_choice,
@@ -731,8 +936,98 @@ with tab2:
                 use_container_width=True,
             )
           else:
-            st.warning(f"Keine gerankten Keywords auf {device_choice.capitalize()} gefunden.")
+            st.warning(
+                f"Keine gerankten Keywords auf {device_choice.capitalize()}"
+                " gefunden."
+            )
         else:
           st.warning("Keine Keywords in Ahrefs gefunden.")
       else:
-        st.error(f"Fehler bei Ahrefs Rank Tracker API ({res_rank.status_code}): {res_rank.text}")
+        st.error(
+            f"Fehler bei Ahrefs Rank Tracker API ({res_rank.status_code}):"
+            f" {res_rank.text}"
+        )
+
+with tab3:
+  st.subheader("📈 Matomo Web Analytics (letzte 30 Tage)")
+
+  if not MATOMO_ENABLED:
+    st.info(
+        "Matomo ist aktuell nicht aktiviert. Hinterlege `matomo_url`,"
+        " `matomo_site_id` und `matomo_token_auth` in den Streamlit Secrets."
+    )
+  else:
+    with st.spinner("Lade Matomo-Daten..."):
+      try:
+        matomo_metrics, df_matomo_trend, df_matomo_pages = load_matomo_report(
+            MATOMO_URL, MATOMO_SITE_ID, MATOMO_TOKEN_AUTH
+        )
+
+        def fmt_duration_ui(value):
+          try:
+            seconds = int(float(value))
+            return f"{seconds // 60} Min. {seconds % 60} Sek."
+          except (TypeError, ValueError):
+            return "–"
+
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric(
+            "Besuche",
+            f"{int(float(matomo_metrics.get('visits', 0))):,}".replace(
+                ",", "."
+            ),
+        )
+        m2.metric(
+            "Eindeutige Besucher",
+            f"{int(float(matomo_metrics.get('unique_visitors', 0))):,}".replace(
+                ",", "."
+            ),
+        )
+        m3.metric(
+            "Aktionen",
+            f"{int(float(matomo_metrics.get('actions', 0))):,}".replace(
+                ",", "."
+            ),
+        )
+        m4.metric(
+            "Absprungrate",
+            f"{float(matomo_metrics.get('bounce_rate', 0)):.1f}%",
+        )
+        m5.metric(
+            "Ø Besuchsdauer",
+            fmt_duration_ui(matomo_metrics.get("avg_duration", 0)),
+        )
+
+        st.divider()
+
+        if df_matomo_trend is not None and not df_matomo_trend.empty:
+          fig_matomo = px.line(
+              df_matomo_trend,
+              x="date",
+              y="visits",
+              markers=True,
+              title="Matomo: Besuche (Letzte 30 Tage)",
+          )
+          fig_matomo.update_traces(
+              line_color="#16A34A",
+              line_width=3,
+              marker=dict(size=7, color="#16A34A"),
+          )
+          fig_matomo.update_layout(
+              xaxis_title="Datum",
+              yaxis_title="Besuche",
+              template="plotly_white",
+              hovermode="x unified",
+          )
+          st.plotly_chart(fig_matomo, use_container_width=True)
+        else:
+          st.warning("Kein Tagesverlauf von Matomo verfügbar.")
+
+        if df_matomo_pages is not None and not df_matomo_pages.empty:
+          st.markdown("### 📄 Meistbesuchte Seiten")
+          st.dataframe(
+              df_matomo_pages, use_container_width=True, hide_index=True
+          )
+
+      except Exception as e:
+        st.error(f"Fehler beim Abruf der Matomo-Daten: {e}")
