@@ -1212,4 +1212,112 @@ with tab3:
           except (TypeError, ValueError):
             return "–"
 
-        m1, m2, m3, m4,
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric(
+            "Besuche",
+            f"{int(float(matomo_metrics.get('visits', 0))):,}".replace(
+                ",", "."
+            ),
+        )
+        m2.metric(
+            "Eindeutige Besucher",
+            f"{int(float(matomo_metrics.get('unique_visitors', 0))):,}".replace(
+                ",", "."
+            ),
+        )
+        m3.metric(
+            "Aktionen",
+            f"{int(float(matomo_metrics.get('actions', 0))):,}".replace(
+                ",", "."
+            ),
+        )
+        m4.metric(
+            "Absprungrate",
+            f"{float(matomo_metrics.get('bounce_rate', 0)):.1f}%",
+        )
+        m5.metric(
+            "Ø Besuchsdauer",
+            fmt_duration_ui(matomo_metrics.get("avg_duration", 0)),
+        )
+
+        st.divider()
+
+        if df_matomo_trend is not None and not df_matomo_trend.empty:
+          fig_matomo = px.line(
+              df_matomo_trend,
+              x="date",
+              y="visits",
+              markers=True,
+              title="Matomo: Besuche (Letzte 30 Tage)",
+          )
+          fig_matomo.update_traces(
+              line_color="#16A34A",
+              line_width=3,
+              marker=dict(size=7, color="#16A34A"),
+          )
+          fig_matomo.update_layout(
+              xaxis_title="Datum",
+              yaxis_title="Besuche",
+              template="plotly_white",
+              hovermode="x unified",
+          )
+          st.plotly_chart(fig_matomo, use_container_width=True)
+        else:
+          st.warning("Kein Tagesverlauf von Matomo verfügbar.")
+
+        st.divider()
+
+        # Nur die beiden Diagramme ohne Tabellen darunter
+        col_ch1, col_ch2 = st.columns(2)
+
+        with col_ch1:
+          st.markdown("### 🧭 Besucher nach Kanal")
+          if df_matomo_channels is not None and not df_matomo_channels.empty:
+            fig_channels = px.pie(
+                df_matomo_channels,
+                names="Kanal",
+                values="Besuche",
+                hole=0.45,
+            )
+            fig_channels.update_traces(textinfo="percent")
+            fig_channels.update_layout(
+                margin=dict(t=10, b=10, l=10, r=10),
+                height=300,
+            )
+            st.plotly_chart(fig_channels, use_container_width=True)
+          else:
+            st.info("Keine Kanal-Daten für diesen Zeitraum vorhanden.")
+
+        with col_ch2:
+          st.markdown("### 📱 Social Media im Detail (Insta & Co.)")
+          if df_matomo_socials is not None and not df_matomo_socials.empty:
+            fig_socials = px.bar(
+                df_matomo_socials,
+                x="Besuche",
+                y="Plattform",
+                orientation="h",
+                text="Besuche",
+            )
+            fig_socials.update_traces(
+                marker_color="#2563EB", textposition="outside"
+            )
+            fig_socials.update_layout(
+                yaxis=dict(autorange="reversed"),
+                template="plotly_white",
+                margin=dict(t=10, b=10, l=10, r=10),
+                height=300,
+            )
+            st.plotly_chart(fig_socials, use_container_width=True)
+          else:
+            st.info("Noch keine Social-Media-Zugriffe im Zeitraum erkannt.")
+
+        st.divider()
+
+        if df_matomo_pages is not None and not df_matomo_pages.empty:
+          st.markdown("### 📄 Meistbesuchte Seiten")
+          st.dataframe(
+              df_matomo_pages, use_container_width=True, hide_index=True
+          )
+
+      except Exception as e:
+        st.error(f"Fehler beim Abruf der Matomo-Daten: {e}")
